@@ -1,0 +1,500 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>MAP Check — pricing compliance</title>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/exceljs/4.4.0/exceljs.min.js"></script>
+<style>
+  :root{
+    --ink:#12161f; --panel:#1a2029; --panel-2:#212a35; --line:#2c3644;
+    --mut:#8a97a8; --txt:#e6ecf3; --txt-dim:#b6c1cf;
+    --flag:#f4a11c; --flag-soft:rgba(244,161,28,.12);
+    --ok:#3fb27f; --lt:#5b9ad6; --eq:#8a97a8; --zero:#c76b6b;
+    --mono:'SFMono-Regular',ui-monospace,'JetBrains Mono',Menlo,Consolas,monospace;
+    --sans:'Inter',-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;
+  }
+  @import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;700&display=swap');
+  *{box-sizing:border-box;margin:0;padding:0}
+  html{font-size:15px}
+  body{
+    background:
+      radial-gradient(1100px 500px at 85% -10%, rgba(244,161,28,.06), transparent 60%),
+      var(--ink);
+    color:var(--txt); font-family:var(--sans); line-height:1.5;
+    min-height:100vh; padding:32px 20px 80px;
+  }
+  .wrap{max-width:980px;margin:0 auto}
+
+  /* header */
+  header{display:flex;align-items:flex-end;justify-content:space-between;gap:20px;
+    padding-bottom:20px;border-bottom:1px solid var(--line);margin-bottom:26px;flex-wrap:wrap}
+  .brand{display:flex;flex-direction:column;gap:6px}
+  .kicker{font-size:.72rem;letter-spacing:.22em;text-transform:uppercase;color:var(--flag);font-weight:600}
+  h1{font-size:1.7rem;font-weight:700;letter-spacing:-.02em}
+  h1 span{color:var(--mut);font-weight:400}
+  .sub{color:var(--mut);font-size:.88rem;max-width:44ch}
+
+  /* mode tabs */
+  .modes{display:flex;gap:8px;margin-bottom:22px}
+  .mode{flex:1;text-align:left;cursor:pointer;background:var(--panel);border:1px solid var(--line);
+    border-radius:12px;padding:14px 16px;transition:.15s;position:relative}
+  .mode:hover{border-color:#3a4655}
+  .mode.on{border-color:var(--flag);background:linear-gradient(180deg,var(--flag-soft),transparent)}
+  .mode .mt{font-weight:600;font-size:.98rem;display:flex;align-items:center;gap:8px}
+  .mode .md{color:var(--mut);font-size:.78rem;margin-top:4px}
+  .dot{width:8px;height:8px;border-radius:50%;background:#3a4655}
+  .mode.on .dot{background:var(--flag);box-shadow:0 0 0 3px var(--flag-soft)}
+
+  /* panel */
+  .card{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:20px;margin-bottom:18px}
+  .card h2{font-size:.78rem;letter-spacing:.14em;text-transform:uppercase;color:var(--mut);
+    font-weight:600;margin-bottom:14px}
+
+  /* dropzone */
+  .drop{border:1.5px dashed #34404f;border-radius:12px;padding:30px 20px;text-align:center;
+    cursor:pointer;transition:.15s;background:var(--panel-2)}
+  .drop:hover,.drop.hot{border-color:var(--flag);background:var(--flag-soft)}
+  .drop .big{font-weight:600;font-size:1rem}
+  .drop .small{color:var(--mut);font-size:.82rem;margin-top:4px}
+  .drop.loaded{border-style:solid;border-color:var(--ok);text-align:left;display:flex;
+    align-items:center;gap:14px}
+  .filepill{width:40px;height:40px;border-radius:9px;background:rgba(63,178,127,.14);
+    display:flex;align-items:center;justify-content:center;color:var(--ok);flex-shrink:0}
+  .fmeta .fn{font-weight:600}
+  .fmeta .fd{color:var(--mut);font-size:.8rem}
+
+  /* mapping */
+  .grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:14px}
+  label.fld{display:flex;flex-direction:column;gap:6px;font-size:.8rem;color:var(--txt-dim)}
+  label.fld .lb{font-weight:500}
+  select,.numin{background:var(--panel-2);border:1px solid var(--line);color:var(--txt);
+    border-radius:9px;padding:9px 11px;font-family:var(--sans);font-size:.9rem;width:100%}
+  select:focus,.numin:focus{outline:none;border-color:var(--flag)}
+  .hint{color:var(--mut);font-size:.75rem;margin-top:2px}
+
+  .runbar{display:flex;gap:12px;align-items:center;flex-wrap:wrap;margin-top:4px}
+  .btn{border:none;border-radius:10px;padding:12px 22px;font-weight:600;font-size:.95rem;
+    cursor:pointer;font-family:var(--sans);transition:.15s;display:inline-flex;align-items:center;gap:8px}
+  .btn.primary{background:var(--flag);color:#181203}
+  .btn.primary:hover{filter:brightness(1.08)}
+  .btn.primary:disabled{opacity:.4;cursor:not-allowed;filter:none}
+  .btn.ghost{background:transparent;border:1px solid var(--line);color:var(--txt)}
+  .btn.ghost:hover{border-color:#4a5666}
+
+  /* results */
+  #results{display:none}
+  .cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:12px;margin-bottom:18px}
+  .stat{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:15px 16px;
+    border-left:3px solid var(--eq)}
+  .stat.c1{border-left-color:var(--zero)}
+  .stat.c2{border-left-color:var(--eq)}
+  .stat.c3{border-left-color:var(--lt)}
+  .stat.c4{border-left-color:var(--flag);background:linear-gradient(180deg,var(--flag-soft),transparent)}
+  .stat.miss{border-left-color:#5a6472}
+  .stat .n{font-family:var(--mono);font-size:1.9rem;font-weight:700;line-height:1}
+  .stat.c4 .n{color:var(--flag)}
+  .stat .l{color:var(--txt-dim);font-size:.76rem;margin-top:7px;line-height:1.35}
+
+  .flaghead{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;margin-bottom:14px}
+  .flaghead .title{font-size:1.05rem;font-weight:700;display:flex;align-items:center;gap:9px}
+  .badge{background:var(--flag);color:#181203;font-family:var(--mono);font-weight:700;
+    border-radius:20px;padding:2px 11px;font-size:.85rem}
+  .actions{display:flex;gap:9px;flex-wrap:wrap}
+  .btn.sm{padding:8px 14px;font-size:.83rem}
+
+  .tablewrap{overflow-x:auto;border:1px solid var(--line);border-radius:12px}
+  table{width:100%;border-collapse:collapse;font-size:.86rem}
+  th{background:var(--panel-2);text-align:left;padding:11px 14px;font-weight:600;
+    color:var(--mut);font-size:.74rem;letter-spacing:.06em;text-transform:uppercase;
+    border-bottom:1px solid var(--line);white-space:nowrap}
+  td{padding:11px 14px;border-bottom:1px solid var(--line)}
+  tr:last-child td{border-bottom:none}
+  tr:hover td{background:var(--flag-soft)}
+  td.sku{font-family:var(--mono);font-weight:500}
+  td.num{font-family:var(--mono);text-align:right;font-variant-numeric:tabular-nums}
+  td.diff{font-family:var(--mono);text-align:right;color:var(--flag);font-weight:600}
+  .empty{padding:34px;text-align:center;color:var(--mut)}
+  .empty .ok{color:var(--ok);font-weight:600;font-size:1rem}
+
+  .note{background:var(--panel-2);border:1px solid var(--line);border-left:3px solid var(--lt);
+    border-radius:9px;padding:11px 14px;font-size:.82rem;color:var(--txt-dim);margin-top:14px}
+  .err{border-left-color:var(--zero);color:#eab6b6}
+
+  footer{color:var(--mut);font-size:.76rem;text-align:center;margin-top:34px;line-height:1.7}
+  .hidden{display:none}
+  @media(max-width:560px){.modes{flex-direction:column}h1{font-size:1.4rem}}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <div class="brand">
+      <div class="kicker">Pricing compliance</div>
+      <h1>MAP Check <span>· violation finder</span></h1>
+    </div>
+    <p class="sub">Upload a sheet, pick a check, and flag every SKU where MAP sits above the comparison price. Comparisons run on rounded values.</p>
+  </header>
+
+  <div class="modes" id="modes">
+    <div class="mode on" data-mode="mp">
+      <div class="mt"><span class="dot"></span>MP price check</div>
+      <div class="md">MAP vs Current Price on MP</div>
+    </div>
+    <div class="mode" data-mode="mathis">
+      <div class="mt"><span class="dot"></span>Mathis check</div>
+      <div class="md">MAP (col F) vs mathis_price (col T)</div>
+    </div>
+    <div class="mode" data-mode="ebay">
+      <div class="mt"><span class="dot"></span>eBay check</div>
+      <div class="md">MAP vs eBay price</div>
+    </div>
+  </div>
+
+  <div class="card">
+    <h2>1 · Source file</h2>
+    <div class="drop" id="drop">
+      <input type="file" id="file" accept=".xlsx,.xls,.csv" class="hidden">
+      <div class="big">Drop an Excel file here, or click to browse</div>
+      <div class="small">.xlsx · .xls · .csv — everything stays on your device</div>
+    </div>
+    <div id="fileErr"></div>
+  </div>
+
+  <div class="card hidden" id="mapCard">
+    <h2>2 · Column mapping</h2>
+    <div class="grid">
+      <label class="fld"><span class="lb">SKU column</span>
+        <select id="colSku"></select></label>
+      <label class="fld"><span class="lb">MAP price column</span>
+        <select id="colMap"></select></label>
+      <label class="fld"><span class="lb" id="cmpLabel">Compare-against column</span>
+        <select id="colCmp"></select></label>
+      <label class="fld"><span class="lb">Round to</span>
+        <select id="decimals" class="numin">
+          <option value="2" selected>2 decimals (nearest cent)</option>
+          <option value="1">1 decimal</option>
+          <option value="0">Whole number</option>
+        </select></label>
+    </div>
+    <div class="hint" id="mapHint" style="margin-top:12px"></div>
+    <div class="runbar" style="margin-top:18px">
+      <button class="btn primary" id="run" disabled>Run check</button>
+      <span class="hint" id="rowInfo"></span>
+    </div>
+  </div>
+
+  <div id="results">
+    <div class="cards" id="statCards"></div>
+
+    <div class="card">
+      <div class="flaghead">
+        <div class="title">Condition 4 — MAP &gt; price <span class="badge" id="flagCount">0</span></div>
+        <div class="actions">
+          <button class="btn ghost sm" id="copyBtn">Copy SKUs</button>
+          <button class="btn ghost sm" id="csvBtn">Download flagged CSV</button>
+          <button class="btn primary sm" id="xlsxBtn">Download annotated Excel</button>
+        </div>
+      </div>
+      <div class="tablewrap" id="flagTableWrap"></div>
+      <div id="downloadNote"></div>
+    </div>
+  </div>
+
+  <footer>
+    Runs entirely in your browser · nothing is uploaded.<br>
+    Condition 4 means the item is listed <em>below</em> its minimum advertised price — the case worth flagging.
+  </footer>
+</div>
+
+<script>
+(function(){
+  "use strict";
+  const $ = id => document.getElementById(id);
+
+  // ---- mode configuration ----
+  const MODES = {
+    mp: {
+      cmpLabel: "Current Price on MP column",
+      skuNames: ["sku"],
+      mapNames: ["map","map price"],
+      cmpNames: ["current price on mp","current price","cp on mp","mp price"],
+      cmpFallbackCol: null,
+      mapFallbackCol: null,
+      hint: "Auto-detects the SKU, MAP and Current Price on MP columns by header. Override any of them if the headers differ."
+    },
+    mathis: {
+      cmpLabel: "mathis_price column",
+      skuNames: ["sku"],
+      mapNames: ["map","map price"],
+      cmpNames: ["mathis_price","mathis price","mathis"],
+      mapFallbackCol: 5,   // column F (0-based index 5)
+      cmpFallbackCol: 19,  // column T (0-based index 19)
+      hint: "Defaults to MAP = column F and mathis_price = column T, per the Mathis layout. SKU auto-detects (falls back to column A). Change any mapping if your file differs."
+    },
+    ebay: {
+      cmpLabel: "eBay price column",
+      skuNames: ["sku","custom label","custom label (sku)"],
+      mapNames: ["map","map price"],
+      cmpNames: ["current price on ebay","ebay price","ebay_price","price on ebay","start price","ebay"],
+      mapFallbackCol: null,
+      cmpFallbackCol: null,
+      hint: "Auto-detects the SKU, MAP and eBay price columns by header. Confirm the eBay price column is mapped correctly before running — set it manually from the dropdown if your header name differs."
+    }
+  };
+
+  let mode = "mp";
+  let headers = [];      // array of header strings
+  let rows = [];         // array of arrays (data rows)
+  let fileBaseName = "map_check";
+  let lastResult = null; // { flagged:[...], counts:{...}, mapIdx, cmpIdx, skuIdx, dec }
+
+  // ---- helpers ----
+  const colLetter = i => {
+    let s = "", n = i;
+    do { s = String.fromCharCode(65 + (n % 26)) + s; n = Math.floor(n / 26) - 1; } while (n >= 0);
+    return s;
+  };
+  const norm = v => String(v == null ? "" : v).trim().toLowerCase();
+
+  function parseNum(v){
+    if (v == null || v === "") return null;
+    if (typeof v === "number") return isFinite(v) ? v : null;
+    let s = String(v).trim();
+    if (!s) return null;
+    if (/n\/?a|#n\/a|#value|#ref|na/i.test(s) && !/\d/.test(s)) return null;
+    s = s.replace(/[^0-9.\-]/g, "");      // strip currency, commas, spaces
+    if (s === "" || s === "-" || s === ".") return null;
+    const n = parseFloat(s);
+    return isFinite(n) ? n : null;
+  }
+  const roundTo = (n, d) => { const f = Math.pow(10, d); return Math.round(n * f) / f; };
+
+  // ---- mode tabs ----
+  document.querySelectorAll(".mode").forEach(el=>{
+    el.addEventListener("click", ()=>{
+      document.querySelectorAll(".mode").forEach(m=>m.classList.remove("on"));
+      el.classList.add("on");
+      mode = el.dataset.mode;
+      $("cmpLabel").textContent = MODES[mode].cmpLabel;
+      $("mapHint").textContent = MODES[mode].hint;
+      if (headers.length) applyDefaults();     // re-map for the newly selected mode
+      hideResults();
+    });
+  });
+
+  // ---- file loading ----
+  const drop = $("drop"), fileInput = $("file");
+  drop.addEventListener("click", ()=>fileInput.click());
+  drop.addEventListener("dragover", e=>{e.preventDefault();drop.classList.add("hot");});
+  drop.addEventListener("dragleave", ()=>drop.classList.remove("hot"));
+  drop.addEventListener("drop", e=>{
+    e.preventDefault();drop.classList.remove("hot");
+    if (e.dataTransfer.files.length) handleFile(e.dataTransfer.files[0]);
+  });
+  fileInput.addEventListener("change", e=>{ if(e.target.files.length) handleFile(e.target.files[0]); });
+
+  function handleFile(file){
+    $("fileErr").innerHTML = "";
+    fileBaseName = file.name.replace(/\.[^.]+$/, "") || "map_check";
+    const reader = new FileReader();
+    reader.onload = e=>{
+      try{
+        const wb = XLSX.read(new Uint8Array(e.target.result), {type:"array"});
+        const ws = wb.Sheets[wb.SheetNames[0]];
+        const aoa = XLSX.utils.sheet_to_json(ws, {header:1, raw:true, defval:null, blankrows:false});
+        if (!aoa.length){ showFileErr("That sheet looks empty."); return; }
+        headers = (aoa[0] || []).map((h,i)=> h==null||String(h).trim()==="" ? "(column "+colLetter(i)+")" : String(h).trim());
+        rows = aoa.slice(1).filter(r => r.some(c => c!=null && String(c).trim()!==""));
+        // pad short rows to header length
+        rows = rows.map(r => { const c=r.slice(); while(c.length<headers.length) c.push(null); return c; });
+        showLoaded(file, rows.length);
+        buildSelects();
+        applyDefaults();
+        $("mapCard").classList.remove("hidden");
+        $("run").disabled = false;
+        $("mapHint").textContent = MODES[mode].hint;
+        hideResults();
+      }catch(err){
+        showFileErr("Couldn't read that file: " + err.message);
+      }
+    };
+    reader.onerror = ()=>showFileErr("Failed to read the file.");
+    reader.readAsArrayBuffer(file);
+  }
+
+  function showLoaded(file, n){
+    const kb = file.size < 1024*1024 ? (file.size/1024).toFixed(0)+" KB" : (file.size/1048576).toFixed(1)+" MB";
+    drop.classList.add("loaded");
+    drop.innerHTML =
+      '<div class="filepill">✓</div>'+
+      '<div class="fmeta"><div class="fn">'+escapeHtml(file.name)+'</div>'+
+      '<div class="fd">'+n+' data rows · '+headers.length+' columns · '+kb+' — click to replace</div></div>';
+    drop.appendChild(fileInput);
+  }
+  function showFileErr(msg){
+    $("fileErr").innerHTML = '<div class="note err" style="margin-top:12px">'+escapeHtml(msg)+'</div>';
+  }
+
+  // ---- column selects ----
+  function buildSelects(){
+    const opts = headers.map((h,i)=>'<option value="'+i+'">'+colLetter(i)+' — '+escapeHtml(h)+'</option>').join("");
+    ["colSku","colMap","colCmp"].forEach(id=>{ $(id).innerHTML = opts; });
+  }
+  function findByNames(names){
+    for (let i=0;i<headers.length;i++){ if (names.includes(norm(headers[i]))) return i; }
+    // partial contains match as a softer fallback
+    for (let i=0;i<headers.length;i++){ if (names.some(n=>norm(headers[i]).includes(n))) return i; }
+    return -1;
+  }
+  function applyDefaults(){
+    const cfg = MODES[mode];
+    let sku = findByNames(cfg.skuNames); if (sku<0) sku = 0;                       // fallback col A
+    let map = findByNames(cfg.mapNames); if (map<0) map = cfg.mapFallbackCol!=null && cfg.mapFallbackCol<headers.length ? cfg.mapFallbackCol : 1;
+    let cmp = findByNames(cfg.cmpNames); if (cmp<0) cmp = cfg.cmpFallbackCol!=null && cfg.cmpFallbackCol<headers.length ? cfg.cmpFallbackCol : 2;
+    if (cmp===map){ for(let i=0;i<headers.length;i++){ if(i!==map && i!==sku){ cmp=i; break; } } }
+    $("colSku").value = sku; $("colMap").value = map; $("colCmp").value = cmp;
+  }
+
+  // ---- run ----
+  $("run").addEventListener("click", run);
+  function run(){
+    const skuIdx = +$("colSku").value, mapIdx = +$("colMap").value, cmpIdx = +$("colCmp").value, dec = +$("decimals").value;
+    const counts = {c1:0,c2:0,c3:0,c4:0,miss:0};
+    const flagged = [];
+    for (const r of rows){
+      const m = parseNum(r[mapIdx]), c = parseNum(r[cmpIdx]);
+      if (m==null || c==null){ counts.miss++; continue; }
+      const mr = roundTo(m,dec), cr = roundTo(c,dec);
+      if (mr===0) counts.c1++;
+      else if (mr===cr) counts.c2++;
+      else if (mr<cr) counts.c3++;
+      else { counts.c4++; flagged.push({ sku:r[skuIdx], map:m, cmp:c, diff:roundTo(mr-cr,dec) }); }
+    }
+    lastResult = {flagged, counts, skuIdx, mapIdx, cmpIdx, dec};
+    render();
+  }
+
+  function render(){
+    const {flagged, counts, cmpIdx, dec} = lastResult;
+    const cmpName = headers[cmpIdx];
+    // stat cards
+    $("statCards").innerHTML = [
+      ["c4","c4",counts.c4,"MAP &gt; price — flagged"],
+      ["c3","c3",counts.c3,"MAP &lt; price"],
+      ["c2","c2",counts.c2,"MAP = price"],
+      ["c1","c1",counts.c1,"MAP is 0"],
+      ["miss","miss",counts.miss,"Missing / invalid price"]
+    ].map(([k,cls,n,l])=>'<div class="stat '+cls+'"><div class="n">'+n.toLocaleString()+'</div><div class="l">'+l+'</div></div>').join("");
+
+    $("flagCount").textContent = flagged.length;
+    // table
+    if (!flagged.length){
+      $("flagTableWrap").innerHTML = '<div class="empty"><div class="ok">No violations 🎉</div>No SKU has MAP above the '+escapeHtml(cmpName)+' (rounded to '+dec+' dp).</div>';
+    } else {
+      const body = flagged.map(f=>
+        '<tr><td class="sku">'+escapeHtml(f.sku)+'</td>'+
+        '<td class="num">'+fmt(f.map)+'</td>'+
+        '<td class="num">'+fmt(f.cmp)+'</td>'+
+        '<td class="diff">+'+fmt(f.diff)+'</td></tr>').join("");
+      $("flagTableWrap").innerHTML =
+        '<table><thead><tr><th>SKU</th><th style="text-align:right">MAP</th>'+
+        '<th style="text-align:right">'+escapeHtml(cmpName)+'</th>'+
+        '<th style="text-align:right">MAP higher by</th></tr></thead><tbody>'+body+'</tbody></table>';
+    }
+    const missNote = counts.miss ? '<div class="note">'+counts.miss+' row(s) had a missing or non-numeric price (e.g. #N/A) and were skipped rather than forced into a condition.</div>' : '';
+    $("downloadNote").innerHTML = missNote;
+    $("results").style.display = "block";
+    $("results").scrollIntoView({behavior:"smooth", block:"start"});
+  }
+
+  const fmt = n => Number(n).toLocaleString(undefined,{minimumFractionDigits:2, maximumFractionDigits:2});
+
+  // ---- copy ----
+  $("copyBtn").addEventListener("click", ()=>{
+    if(!lastResult||!lastResult.flagged.length) return;
+    const txt = lastResult.flagged.map(f=>f.sku).join("\n");
+    navigator.clipboard.writeText(txt).then(()=>{
+      const b=$("copyBtn"), t=b.textContent; b.textContent="Copied ✓";
+      setTimeout(()=>b.textContent=t,1400);
+    });
+  });
+
+  // ---- csv (flagged only) ----
+  $("csvBtn").addEventListener("click", ()=>{
+    if(!lastResult||!lastResult.flagged.length) return;
+    const {cmpIdx} = lastResult, cmpName = headers[cmpIdx];
+    const esc = v => '"'+String(v==null?"":v).replace(/"/g,'""')+'"';
+    let csv = ["SKU","MAP",cmpName,"MAP higher by"].map(esc).join(",")+"\n";
+    csv += lastResult.flagged.map(f=>[f.sku,f.map,f.cmp,f.diff].map(esc).join(",")).join("\n");
+    downloadBlob(new Blob([csv],{type:"text/csv"}), fileBaseName+"_flagged.csv");
+  });
+
+  // ---- annotated xlsx (all rows + result column, cond-4 highlighted) ----
+  $("xlsxBtn").addEventListener("click", async ()=>{
+    if(!lastResult) return;
+    const {skuIdx, mapIdx, cmpIdx, dec} = lastResult;
+    const btn=$("xlsxBtn"), orig=btn.textContent; btn.textContent="Building…"; btn.disabled=true;
+    try{
+      const wb = new ExcelJS.Workbook();
+      const ws = wb.addWorksheet("Data");
+      const yellow = {type:"pattern",pattern:"solid",fgColor:{argb:"FFFFF200"}};
+      const hdrFill = {type:"pattern",pattern:"solid",fgColor:{argb:"FF212A35"}};
+
+      const outHeaders = headers.concat(["MAP Check Result"]);
+      const hr = ws.addRow(outHeaders);
+      hr.eachCell(c=>{ c.font={bold:true,color:{argb:"FFFFFFFF"},name:"Arial"}; c.fill=hdrFill; });
+      ws.views=[{state:"frozen",ySplit:1}];
+
+      const flaggedSheetRows = [];
+      for (const r of rows){
+        const m = parseNum(r[mapIdx]), c = parseNum(r[cmpIdx]);
+        let label, cond4=false;
+        if (m==null||c==null) label="Missing/invalid price";
+        else {
+          const mr=roundTo(m,dec), cr=roundTo(c,dec);
+          if (mr===0) label="1. MAP is 0";
+          else if (mr===cr) label="2. MAP = price";
+          else if (mr<cr) label="3. MAP < price";
+          else { label="4. MAP > price"; cond4=true;
+                 flaggedSheetRows.push([r[skuIdx], m, c, roundTo(mr-cr,dec)]); }
+        }
+        const row = ws.addRow(r.concat([label]));
+        row.eachCell({includeEmpty:true},c=>{c.font={name:"Arial"};});
+        if (cond4) row.eachCell({includeEmpty:true},c=>{c.fill=yellow;});
+      }
+      // sensible widths
+      ws.columns.forEach(col=>{ col.width = Math.min(Math.max((col.header||"").length+2, 12), 40); });
+
+      // flagged summary sheet
+      const fs = wb.addWorksheet("Flagged (Cond 4)");
+      const fh = fs.addRow(["SKU","MAP",headers[cmpIdx],"MAP higher by"]);
+      fh.eachCell(c=>{c.font={bold:true,color:{argb:"FFFFFFFF"},name:"Arial"};c.fill=hdrFill;});
+      flaggedSheetRows.forEach(fr=>{ const row=fs.addRow(fr); row.eachCell(c=>{c.font={name:"Arial"};c.fill=yellow;}); });
+      fs.columns=[{width:26},{width:12},{width:24},{width:16}];
+      fs.views=[{state:"frozen",ySplit:1}];
+
+      const buf = await wb.xlsx.writeBuffer();
+      downloadBlob(new Blob([buf],{type:"application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"}),
+        fileBaseName+"_MAP_check.xlsx");
+    }catch(err){
+      $("downloadNote").innerHTML = '<div class="note err">Export failed: '+escapeHtml(err.message)+'</div>';
+    }finally{ btn.textContent=orig; btn.disabled=false; }
+  });
+
+  function downloadBlob(blob, name){
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href=url; a.download=name; document.body.appendChild(a); a.click();
+    a.remove(); setTimeout(()=>URL.revokeObjectURL(url),1500);
+  }
+  function hideResults(){ $("results").style.display="none"; }
+  function escapeHtml(s){ return String(s==null?"":s).replace(/[&<>"']/g,m=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[m])); }
+
+  // init hint
+  $("mapHint").textContent = MODES.mp.hint;
+})();
+</script>
+</body>
+</html>
